@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free Game Tracker</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 16px; background: #101014; color: #f2f2f5; font-family: system-ui, sans-serif; }
+  main { max-width: 960px; margin: auto; }
+  h1 { margin: 0 0 4px; }
+  .muted { color: #a0a0ab; }
+  .grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+  .card { background: #1c1c22; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .card img { width: 100%; aspect-ratio: 16/9; object-fit: cover; }
+  .body { padding: 16px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .body h3, .body p { margin: 0; }
+  .desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .timer { font-size: 1.15rem; font-weight: 700; color: #ffd166; font-variant-numeric: tabular-nums; }
+  .btn { margin-top: auto; text-align: center; padding: 12px; border-radius: 8px; background: #2f7cf6; color: #fff; text-decoration: none; font-weight: 600; }
+  .btn.later { background: #33333d; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Free on Epic Games</h1>
+  <p class="muted">Times are shown in your local time zone.</p>
+  <p id="status">Loading...</p>
+  <h2 id="nowTitle" hidden>Claim now</h2>
+  <div id="now" class="grid"></div>
+  <h2 id="nextTitle" hidden>Coming soon</h2>
+  <div id="next" class="grid"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = d => new Date(d).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+let timers = [], loadedAt = 0;
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function card(g, live) {
+  const timer = el("p", { className: "timer" });
+  timers.push({ node: timer, target: new Date(live ? g.end : g.start), label: live ? "Ends in" : "Starts in" });
+  const body = el("div", { className: "body" },
+    el("h3", { textContent: g.title }),
+    el("p", { className: "muted desc", textContent: g.description }),
+    timer,
+    el("p", { textContent: `${fmt(g.start)} to ${fmt(g.end)}` }));
+  if (g.price) body.append(el("p", { className: "muted", textContent: `Usual price: ${g.price}` }));
+  body.append(el("a", { className: live ? "btn" : "btn later", href: g.url, target: "_blank", rel: "noopener",
+    textContent: live ? "Claim on Epic" : "View on Epic" }));
+  const c = el("article", { className: "card" });
+  if (g.image) c.append(el("img", { src: g.image, alt: g.title }));
+  c.append(body);
+  return c;
+}
+
+function tick() {
+  let expired = false;
+  for (const t of timers) {
+    const s = Math.max(0, Math.floor((t.target - Date.now()) / 1000));
+    if (s === 0) expired = true;
+    t.node.textContent = `${t.label} ${Math.floor(s / 86400)}d ${Math.floor(s / 3600) % 24}h ${Math.floor(s / 60) % 60}m ${s % 60}s`;
+  }
+  // refresh when a window opens or closes, at most once a minute
+  if (expired && Date.now() - loadedAt > 60000) load();
+}
+
+async function load() {
+  loadedAt = Date.now();
+  try {
+    const res = await fetch("/api/free");
+    if (!res.ok) throw new Error();
+    const games = await res.json();
+    timers = [];
+    const live = games.filter(g => new Date(g.start) <= Date.now() && new Date(g.end) > Date.now());
+    const next = games.filter(g => new Date(g.start) > Date.now());
+    $("now").replaceChildren(...live.map(g => card(g, true)));
+    $("next").replaceChildren(...next.map(g => card(g, false)));
+    $("nowTitle").hidden = !live.length;
+    $("nextTitle").hidden = !next.length;
+    $("status").textContent = games.length ? "" : "No free games found right now.";
+    tick();
+  } catch {
+    $("status").textContent = "Couldn't load games. Please try again later.";
+  }
+}
+
+load();
+setInterval(tick, 1000);
+</script>
+</body>
+</html>
